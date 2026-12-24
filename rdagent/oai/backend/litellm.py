@@ -124,6 +124,30 @@ class LiteLLMAPIBackend(APIBackend):
             reasoning_effort=reasoning_effort,
         )
 
+    # --- local patch: per-stage sampling parameters for llama.cpp ---
+    _SAMPLING_FLOAT_KEYS = ("top_p", "min_p", "repeat_penalty", "presence_penalty", "frequency_penalty")
+    _SAMPLING_INT_KEYS = ("top_k", "repeat_last_n")
+
+    def _get_sampling_kwargs(self) -> dict[str, Any]:
+        """Read extra sampling params for the current stage from chat_model_map
+        and pass them to llama-server through extra_body."""
+        if not LITELLM_SETTINGS.chat_model_map:
+            return {}
+        for t, mc in LITELLM_SETTINGS.chat_model_map.items():
+            if t in logger._tag:
+                body: dict[str, Any] = {}
+                for k in self._SAMPLING_FLOAT_KEYS:
+                    if k in mc:
+                        body[k] = float(mc[k])
+                for k in self._SAMPLING_INT_KEYS:
+                    if k in mc:
+                        body[k] = int(float(mc[k]))
+                if not body:
+                    return {}
+                logger.info(f"Sampling override ({t}): {body}", tag="llm_messages")
+                return {"extra_body": body}
+        return {}
+
     def _create_chat_completion_inner_function(  # type: ignore[no-untyped-def] # noqa: C901, PLR0912, PLR0915
         self,
         messages: list[dict[str, Any]],
@@ -152,11 +176,13 @@ class LiteLLMAPIBackend(APIBackend):
         complete_kwargs = self.get_complete_kwargs()
         model = complete_kwargs["model"]
 
+        sampling_kwargs = self._get_sampling_kwargs()  # local patch
         response = completion(
             messages=messages,
             stream=LITELLM_SETTINGS.chat_stream,
             max_retries=0,
             **complete_kwargs,
+            **sampling_kwargs,
             **kwargs,
         )
         if LITELLM_SETTINGS.log_llm_chat_content:
