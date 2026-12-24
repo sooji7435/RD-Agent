@@ -68,4 +68,4 @@ hypothesis2experiment:
     {{ sota_hypothesis_and_feedback }}
     {% endif %}
 
-    Please generate the new {{ targets }} based on the information above.
+    Please generate the new {{ targets }} based on the information above. Generate at most 3 {{ targets }} in total. Do not enumerate variations that differ only in window size or lookback period.
